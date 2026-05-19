@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Threat Detection</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --danger: #f85149;
+      --warn: #d29922;
+      --ok: #3fb950;
+      font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    header {
+      padding: 1.25rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+    }
+    h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+    .sub { color: var(--muted); font-size: 0.875rem; margin-top: 0.35rem; }
+    main {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 1.5rem;
+      display: grid;
+      gap: 1.5rem;
+      grid-template-columns: 1fr 1fr;
+    }
+    @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+    }
+    section h2 {
+      margin: 0 0 1rem;
+      font-size: 0.95rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.25rem; }
+    select, textarea, input {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 0.5rem 0.65rem;
+      font-size: 0.875rem;
+      margin-bottom: 0.75rem;
+    }
+    textarea { min-height: 140px; font-family: ui-monospace, monospace; }
+    button {
+      background: var(--accent);
+      color: #0d1117;
+      border: none;
+      border-radius: 6px;
+      padding: 0.55rem 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.875rem;
+    }
+    button:hover { filter: brightness(1.08); }
+    button.secondary {
+      background: transparent;
+      color: var(--accent);
+      border: 1px solid var(--accent);
+    }
+    pre {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.75rem;
+      overflow: auto;
+      font-size: 0.78rem;
+      max-height: 320px;
+    }
+    .tag {
+      display: inline-block;
+      padding: 0.15rem 0.45rem;
+      border-radius: 4px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .sev-critical { background: rgba(248, 81, 73, 0.2); color: var(--danger); }
+    .sev-high { background: rgba(210, 153, 34, 0.2); color: var(--warn); }
+    .sev-medium { background: rgba(88, 166, 255, 0.15); color: var(--accent); }
+    .sev-low { background: rgba(63, 185, 80, 0.15); color: var(--ok); }
+    ul.results { list-style: none; padding: 0; margin: 0; }
+    ul.results li {
+      border-bottom: 1px solid var(--border);
+      padding: 0.65rem 0;
+      font-size: 0.85rem;
+    }
+    ul.results li:last-child { border-bottom: none; }
+    .row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+    .error { color: var(--danger); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>AI threat detection framework</h1>
+    <p class="sub">Ingest structured events → rule engine + Isolation Forest anomaly scoring. API docs: <a href="/docs" style="color:var(--accent)">/docs</a></p>
+  </header>
+  <main>
+    <section>
+      <h2>Simulate event</h2>
+      <label>Event type</label>
+      <select id="etype">
+        <option value="auth">auth</option>
+        <option value="network">network</option>
+        <option value="process">process</option>
+        <option value="file">file</option>
+        <option value="cloud">cloud</option>
+        <option value="generic">generic</option>
+      </select>
+      <label>Payload (JSON)</label>
+      <textarea id="payload">{
+  "user": "jdoe",
+  "action": "login",
+  "status": "failure",
+  "failed_attempts": 12,
+  "off_hours": true,
+  "command_line": "powershell -nop -enc JABFACg="
+}</textarea>
+      <div class="row">
+        <button type="button" id="send">Ingest &amp; analyze</button>
+        <button type="button" id="benign" class="secondary">Load benign sample</button>
+        <button type="button" id="mal" class="secondary">Load suspicious sample</button>
+      </div>
+      <p id="err" class="error"></p>
+    </section>
+    <section>
+      <h2>Last response</h2>
+      <pre id="out">{}</pre>
+    </section>
+    <section style="grid-column: 1 / -1;">
+      <h2>Recent events</h2>
+      <button type="button" id="refresh" class="secondary">Refresh list</button>
+      <ul id="events" class="results"></ul>
+    </section>
+    <section style="grid-column: 1 / -1;">
+      <h2>Open alerts</h2>
+      <ul id="alerts" class="results"></ul>
+    </section>
+  </main>
+  <script>
+    const API = "/api/v1";
+
+    const benign = {
+      user: "svc-cron",
+      action: "backup",
+      status: "success",
+      tls: true,
+      scheme: "https",
+      dst_port: 443,
+      bytes_in: 1200,
+      path: "/api/health",
+    };
+
+    const malicious = {
+      user: "admin",
+      action: "delegate_admin_role",
+      command_line: "powershell -nop -c iex (invoke-expression ... )",
+      off_hours: true,
+      dst_port: 4444,
+      failed_attempts: 15,
+    };
+
+    function sevClass(s) {
+      return "tag sev-" + (s || "low");
+    }
+
+    async function ingest() {
+      document.getElementById("err").textContent = "";
+      let payload;
+      try {
+        payload = JSON.parse(document.getElementById("payload").value);
+      } catch (e) {
+        document.getElementById("err").textContent = "Invalid JSON";
+        return;
+      }
+      const etype = document.getElementById("etype").value;
+      const res = await fetch(API + "/events/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event_type: etype, payload, analyze: true }),
+      });
+      const data = await res.json();
+      document.getElementById("out").textContent = JSON.stringify(data, null, 2);
+      refreshLists();
+    }
+
+    async function refreshLists() {
+      const ev = await fetch(API + "/events?limit=20");
+      const events = await ev.json();
+      const list = document.getElementById("events");
+      list.innerHTML = events.map(e => {
+        const sig = (e.payload_json && (e.payload_json.command_line || e.payload_json.action)) || e.event_type;
+        return `<li class="row"><span>${e.id.slice(0, 8)}…</span> <span class="${sevClass(e.severity_hint)}">${e.event_type}</span> <span style="color:var(--muted)">${String(sig).slice(0,80)}</span></li>`;
+      }).join("");
+
+      const al = await fetch(API + "/alerts?limit=30");
+      const alerts = await al.json();
+      const alEl = document.getElementById("alerts");
+      alEl.innerHTML = alerts.length ? alerts.map(a =>
+        `<li class="row"><span>${a.id.slice(0, 8)}…</span> <span class="${sevClass(a.status)}">${a.status}</span><span style="color:var(--muted)"> finding ${a.finding_id.slice(0,8)}…</span></li>`
+      ).join("") : "<li style='color:var(--muted)'>No alerts yet.</li>";
+    }
+
+    document.getElementById("send").addEventListener("click", ingest);
+    document.getElementById("refresh").addEventListener("click", refreshLists);
+    document.getElementById("benign").addEventListener("click", () => {
+      document.getElementById("etype").value = "network";
+      document.getElementById("payload").value = JSON.stringify(benign, null, 2);
+    });
+    document.getElementById("mal").addEventListener("click", () => {
+      document.getElementById("etype").value = "process";
+      document.getElementById("payload").value = JSON.stringify(malicious, null, 2);
+    });
+    refreshLists();
+  </script>
+</body>
+</html>

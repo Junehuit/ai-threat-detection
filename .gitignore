@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.db
+data/*.db
+
+# Env
+.env
+
+# IDE
+.idea/
+.vscode/
